@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Local SLM Studio — Browser-Based AI</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons for crisp UI icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Three.js for the 3D Blue Sphere Avatar -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e2e',
+                            950: '#0a0f1c'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbar for chat and sidebar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.3);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.5);
+        }
+        /* Subtle pulsing animation for generation indicator */
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 0.4; transform: scale(0.8); }
+            50% { opacity: 1; transform: scale(1.2); }
+        }
+        .typing-dot {
+            animation: pulse-dot 1.4s infinite ease-in-out both;
+        }
+        .typing-dot:nth-child(1) { animation-delay: -0.32s; }
+        .typing-dot:nth-child(2) { animation-delay: -0.16s; }
+
+        /* Canvas fit for the 3D sphere face */
+        #avatarCanvasContainer canvas {
+            width: 100% !important;
+            height: 100% !important;
+            display: block;
+            border-radius: 1rem;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans h-screen flex flex-col overflow-hidden selection:bg-sky-500/30">
+
+    <!-- Top Navigation Bar -->
+    <header class="h-14 border-b border-slate-800 bg-slate-900/80 backdrop-blur-md flex items-center justify-between px-4 shrink-0 z-20">
+        <div class="flex items-center gap-3">
+            <!-- Sidebar Toggle for Mobile -->
+            <button id="toggleSidebarBtn" class="lg:hidden p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors" aria-label="Toggle Settings">
+                <i data-lucide="menu" class="w-5 h-5"></i>
+            </button>
+            <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center shadow-lg shadow-sky-500/20">
+                    <i data-lucide="cpu" class="w-4 h-4 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="font-semibold text-sm leading-tight">Local SLM Studio</h1>
+                    <p class="text-[11px] text-slate-400 flex items-center gap-1.5">
+                        <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                        <span id="statusText">Offline Demo Mode</span>
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <!-- Offline / Cache Indicator -->
+            <div class="hidden sm:flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300" id="networkBadge">
+                <i data-lucide="wifi" class="w-3.5 h-3.5 text-emerald-400"></i>
+                <span>Online</span>
+            </div>
+            <button id="clearChatBtn" class="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400 transition-colors flex items-center gap-1.5 text-xs font-medium" title="Clear Chat">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                <span class="hidden sm:inline">Clear</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <div class="flex flex-1 overflow-hidden relative">
+
+        <!-- Left Sidebar: Avatar, Model & Personality Configuration -->
+        <aside id="sidebar" class="absolute lg:relative z-30 inset-y-0 left-0 w-80 bg-slate-900 border-r border-slate-800 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-in-out shrink-0">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                    <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                    Studio Controls
+                </h2>
+                <button id="closeSidebarBtn" class="lg:hidden p-1 rounded-md hover:bg-slate-800 text-slate-400">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="p-4 space-y-5 overflow-y-auto flex-1">
+
+                <!-- 3D Simplistic Blue Sphere Face Avatar -->
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-medium text-slate-300">Companion Face</span>
+                        <span id="faceMoodBadge" class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/30">Idle</span>
+                    </div>
+                    <div id="avatarCanvasContainer" class="w-full h-40 rounded-2xl bg-slate-950 border border-slate-800 relative overflow-hidden shadow-inner">
+                        <!-- Three.js Canvas mounts here -->
+                    </div>
+                    <p class="text-[10px] text-slate-500 text-center">Move your cursor or drag to look around!</p>
+                </div>
+
+                <hr class="border-slate-800">
+
+                <!-- Personality Selector -->
+                <div class="space-y-2">
+                    <label for="personalitySelect" class="block text-xs font-medium text-slate-300">AI Personality</label>
+                    <select id="personalitySelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500 transition-shadow">
+                        <option value="buddy">😎 Witty Best Buddy</option>
+                        <option value="professor">🧐 Quirky Genius Professor</option>
+                        <option value="pirate">🏴‍☠️ Chaotic Space Pirate</option>
+                        <option value="zen">🧘 Chill Zen Guru</option>
+                        <option value="sarcastic">😏 Dry Sarcastic Coder</option>
+                    </select>
+                </div>
+                
+                <!-- Engine / Model Selector -->
+                <div class="space-y-2">
+                    <label for="modelSelect" class="block text-xs font-medium text-slate-300">Select Model Engine</label>
+                    <select id="modelSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500 transition-shadow">
+                        <option value="demo">⚡ Built-in Offline Demo (Instant & Zero RAM)</option>
+                        <option value="onnx-community/SmolLM2-135M-Instruct">🚀 SmolLM2 135M Instruct (~140MB — Recommended)</option>
+                        <option value="onnx-community/SmolLM2-360M-Instruct">🧠 SmolLM2 360M Instruct (~350MB — Medium RAM)</option>
+                        <option value="Xenova/LaMini-Flan-T5-248M">🤖 LaMini-Flan-T5-248M (~250MB — Medium RAM)</option>
+                        <option value="Xenova/Qwen1.5-0.5B-Chat">⚠️ Qwen 1.5 0.5B Chat (~380MB — High RAM, may crash)</option>
+                    </select>
+                    <p id="modelTip" class="text-[11px] text-slate-400 leading-relaxed">
+                        Switched to newer <span class="text-sky-400">ONNX quantized</span> models. Start with <span class="text-emerald-400">SmolLM2 135M</span>—it's the least likely to crash your browser tab!
+                    </p>
+                    <button id="loadModelBtn" class="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white text-sm font-medium transition-colors flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20 disabled:opacity-50 disabled:cursor-not-allowed">
+                        <i data-lucide="download-cloud" class="w-4 h-4"></i>
+                        <span>Load Selected Model</span>
+                    </button>
+
+                    <!-- Download Progress Bar -->
+                    <div id="progressContainer" class="hidden space-y-1.5 pt-2">
+                        <div class="flex justify-between text-[11px] text-slate-300">
+                            <span id="progressLabel" class="truncate pr-2">Downloading weights...</span>
+                            <span id="progressPercent" class="font-mono shrink-0">0%</span>
+                        </div>
+                        <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                            <div id="progressBar" class="bg-gradient-to-r from-sky-500 to-blue-400 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <hr class="border-slate-800">
+
+                <!-- System Prompt -->
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label for="systemPrompt" class="text-xs font-medium text-slate-300">System Prompt</label>
+                        <button id="resetPromptBtn" class="text-[11px] text-sky-400 hover:text-sky-300">Sync Personality</button>
+                    </div>
+                    <textarea id="systemPrompt" rows="3" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500 resize-none leading-relaxed" placeholder="Define how the AI should behave..."></textarea>
+                </div>
+
+                <!-- Generation Parameters -->
+                <div class="space-y-4">
+                    <div class="space-y-1.5">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-300 font-medium">Temperature (Creativity)</span>
+                            <span id="tempValue" class="text-sky-400 font-mono">0.7</span>
+                        </div>
+                        <input id="tempSlider" type="range" min="0.1" max="1.5" step="0.1" value="0.7" class="w-full accent-sky-500 bg-slate-800 rounded-lg cursor-pointer">
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-300 font-medium">Max New Tokens</span>
+                            <span id="tokensValue" class="text-sky-400 font-mono">160</span>
+                        </div>
+                        <input id="tokensSlider" type="range" min="32" max="512" step="32" value="160" class="w-full accent-sky-500 bg-slate-800 rounded-lg cursor-pointer">
+                    </div>
+                </div>
+
+                <!-- Offline Guide Box -->
+                <div class="bg-slate-800/50 border border-slate-700/50 rounded-xl p-3.5 space-y-2">
+                    <h3 class="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+                        <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+                        100% Private & Offline-Ready
+                    </h3>
+                    <p class="text-[11px] text-slate-400 leading-relaxed">
+                        Save this HTML file to your computer to run anytime. Once a model is downloaded, your browser caches the weights locally so you can keep chatting offline.
+                    </p>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Overlay for Mobile Sidebar -->
+        <div id="sidebarOverlay" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-20 hidden lg:hidden"></div>
+
+        <!-- Right Main Area: Chat Interface -->
+        <main class="flex-1 flex flex-col bg-slate-950 min-w-0">
+            
+            <!-- Messages Scroll Container -->
+            <div id="chatContainer" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+                
+                <!-- Welcome Banner -->
+                <div id="welcomeCard" class="max-w-2xl mx-auto mt-6 bg-slate-900/70 border border-slate-800 rounded-2xl p-6 text-center space-y-4">
+                    <!-- Mini Blue Sphere SVG matching the 3D avatar -->
+                    <div class="w-16 h-16 mx-auto drop-shadow-[0_0_15px_rgba(56,189,248,0.4)]">
+                        <svg viewBox="0 0 100 100" class="w-full h-full">
+                            <defs>
+                                <radialGradient id="blueOrb" cx="35%" cy="30%" r="70%">
+                                    <stop offset="0%" stop-color="#7dd3fc"/>
+                                    <stop offset="55%" stop-color="#2563eb"/>
+                                    <stop offset="100%" stop-color="#1e3a8a"/>
+                                </radialGradient>
+                            </defs>
+                            <circle cx="50" cy="50" r="44" fill="url(#blueOrb)"/>
+                            <circle cx="36" cy="44" r="6" fill="#0f172a"/>
+                            <circle cx="64" cy="44" r="6" fill="#0f172a"/>
+                            <circle cx="34" cy="42" r="2" fill="#e0f2fe"/>
+                            <circle cx="62" cy="42" r="2" fill="#e0f2fe"/>
+                        </svg>
+                    </div>
+                    <div class="space-y-1.5">
+                        <h2 class="text-lg font-semibold text-white">Meet Your Local AI Companion</h2>
+                        <p class="text-sm text-slate-400 max-w-md mx-auto">
+                            I'm running in <span class="text-amber-400 font-medium">Offline Demo Mode</span> right now with tons of personality. Pick a vibe or download <span class="text-sky-400 font-medium">SmolLM2</span> in the sidebar for real browser AI!
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap justify-center gap-2 pt-2">
+                        <button class="prompt-chip text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-full transition-colors">
+                            Who are you?
+                        </button>
+                        <button class="prompt-chip text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-full transition-colors">
+                            Tell me a cool science fact
+                        </button>
+                        <button class="prompt-chip text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-full transition-colors">
+                            Give me a coding tip
+                        </button>
+                        <button class="prompt-chip text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-full transition-colors">
+                            Tell me a joke
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Camera vision panel: permission is requested only after the user presses Start Camera -->
+            <section class="px-4 pt-3 bg-slate-900/50 border-t border-slate-800">
+                <div class="max-w-4xl mx-auto rounded-xl border border-slate-700 bg-slate-950/70 p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div>
+                            <div class="text-xs font-semibold text-slate-200">Camera vision</div>
+                            <div id="cameraStatus" class="text-[11px] text-slate-400">Camera is off. Nothing is being captured.</div>
+                        </div>
+                        <span id="visionStatus" class="text-[10px] text-slate-400">Vision model not loaded</span>
+                    </div>
+                    <video id="cameraVideo" class="hidden w-full max-h-52 rounded-lg bg-black object-contain" autoplay playsinline muted></video>
+                    <canvas id="cameraCanvas" class="hidden"></canvas>
+                    <div id="cameraCaption" class="hidden text-xs text-slate-300 rounded-lg bg-slate-900 p-2"></div>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" id="startCameraBtn" class="text-xs px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Start camera</button>
+                        <button type="button" id="lookBtn" disabled class="text-xs px-3 py-2 rounded-lg bg-sky-700 hover:bg-sky-600 disabled:opacity-40">Look at this</button>
+                        <button type="button" id="askVisionBtn" disabled class="text-xs px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Ask about what I see</button>
+                        <button type="button" id="stopCameraBtn" disabled class="text-xs px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Stop camera</button>
+                    </div>
+                    <p class="text-[10px] text-slate-500">The camera preview stays in this page. “Look at this” captures one frame and runs a local image-captioning model; it does not continuously watch. The first vision-model load needs internet unless its files are already cached.</p>
+                </div>
+            </section>
+
+            <!-- Input Area -->
+            <div class="p-4 border-t border-slate-800 bg-slate-900/50 backdrop-blur-md">
+                <form id="chatForm" class="max-w-4xl mx-auto relative flex items-end gap-2">
+                    <div class="relative flex-1">
+                        <textarea 
+                            id="userInput" 
+                            rows="1" 
+                            placeholder="Message your blue sphere buddy... (Shift + Enter for new line)" 
+                            class="w-full bg-slate-950 border border-slate-700 focus:border-sky-500 rounded-2xl py-3.5 pl-4 pr-12 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/40 resize-none max-h-40 overflow-y-auto transition-all"
+                        ></textarea>
+                    </div>
+                    <button 
+                        type="submit" 
+                        id="sendBtn"
+                        class="h-12 w-12 rounded-2xl bg-sky-600 hover:bg-sky-500 active:bg-sky-700 disabled:bg-slate-800 disabled:text-slate-600 text-white flex items-center justify-center shrink-0 transition-colors shadow-lg shadow-sky-500/20"
+                        aria-label="Send Message"
+                    >
+                        <i data-lucide="send" class="w-4 h-4"></i>
+                    </button>
+                </form>
+                <div class="max-w-4xl mx-auto mt-2 flex justify-between items-center text-[11px] text-slate-500 px-1">
+                    <span>Everything runs locally on your device. No data leaves your browser.</span>
+                    <span id="tokenStats" class="font-mono hidden sm:inline">0 msgs</span>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- Custom Toast Notification Box (Replaces alert()) -->
+    <div id="toast" class="fixed bottom-20 left-1/2 -translate-x-1/2 bg-slate-800 border border-slate-700 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2 opacity-0 pointer-events-none transition-opacity duration-200 z-50">
+        <i data-lucide="info" class="w-4 h-4 text-sky-400"></i>
+        <span id="toastMessage">Notification</span>
+    </div>
+
+    <!-- Application Logic -->
+    <script type="module">
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // ==========================================
+        // 1. THREE.JS 3D BLUE SPHERE FACE AVATAR
+        // ==========================================
+        let avatarState = 'idle'; // 'idle', 'thinking', 'talking', 'happy'
+        const faceMoodBadge = document.getElementById('faceMoodBadge');
+
+        function setAvatarState(newState) {
+            avatarState = newState;
+            const labels = {
+                idle: 'Idle',
+                thinking: 'Thinking...',
+                talking: 'Talking',
+                happy: 'Happy!'
+            };
+            faceMoodBadge.textContent = labels[newState] || 'Idle';
+        }
+
+        function initAvatar3D() {
+            const container = document.getElementById('avatarCanvasContainer');
+            if (!container || typeof THREE === 'undefined') return;
+
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color('#0a0f1c');
+
+            const camera = new THREE.PerspectiveCamera(
+                45,
+                container.clientWidth / Math.max(container.clientHeight, 1),
+                0.1,
+                100
+            );
+            camera.position.z = 4.2;
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            // Lighting for a soft glossy blue sphere
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+            scene.add(ambientLight);
+
+            const keyLight = new THREE.DirectionalLight(0xe0f2fe, 1.2);
+            keyLight.position.set(3, 4, 5);
+            scene.add(keyLight);
+
+            const rimLight = new THREE.PointLight(0x38bdf8, 1.0, 10);
+            rimLight.position.set(-3, -2, -2);
+            scene.add(rimLight);
+
+            // Group holding the face so head & eyes move together
+            const faceGroup = new THREE.Group();
+            scene.add(faceGroup);
+
+            // Main Blue Sphere
+            const sphereGeo = new THREE.SphereGeometry(1.15, 48, 48);
+            const sphereMat = new THREE.MeshStandardMaterial({
+                color: 0x2563eb,
+                roughness: 0.25,
+                metalness: 0.1
+            });
+            const headSphere = new THREE.Mesh(sphereGeo, sphereMat);
+            faceGroup.add(headSphere);
+
+            // Two smaller spheres as eyes
+            const eyeGeo = new THREE.SphereGeometry(0.16, 24, 24);
+            const eyeMat = new THREE.MeshStandardMaterial({
+                color: 0x0f172a,
+                roughness: 0.1,
+                metalness: 0.3
+            });
+
+            const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+            leftEye.position.set(-0.36, 0.12, 1.02);
+            faceGroup.add(leftEye);
+
+            const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+            rightEye.position.set(0.36, 0.12, 1.02);
+            faceGroup.add(rightEye);
+
+            // Tiny highlight dots inside eyes for extra charm
+            const glintGeo = new THREE.SphereGeometry(0.045, 12, 12);
+            const glintMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+
+            const leftGlint = new THREE.Mesh(glintGeo, glintMat);
+            leftGlint.position.set(-0.04, 0.05, 0.14);
+            leftEye.add(leftGlint);
+
+            const rightGlint = new THREE.Mesh(glintGeo, glintMat);
+            rightGlint.position.set(-0.04, 0.05, 0.14);
+            rightEye.add(rightGlint);
+
+            // Pointer tracking so the sphere looks at the user
+            let targetRotX = 0;
+            let targetRotY = 0;
+            let isDragging = false;
+            let dragStartX = 0;
+            let dragStartY = 0;
+
+            window.addEventListener('mousemove', (e) => {
+                if (!isDragging) {
+                    const nx = (e.clientX / window.innerWidth) * 2 - 1;
+                    const ny = (e.clientY / window.innerHeight) * 2 - 1;
+                    targetRotY = nx * 0.45;
+                    targetRotX = ny * 0.3;
+                }
+            });
+
+            container.addEventListener('mousedown', (e) => {
+                isDragging = true;
+                dragStartX = e.clientX;
+                dragStartY = e.clientY;
+            });
+            window.addEventListener('mouseup', () => { isDragging = false; });
+            window.addEventListener('mousemove', (e) => {
+                if (isDragging) {
+                    targetRotY += (e.clientX - dragStartX) * 0.01;
+                    targetRotX += (e.clientY - dragStartY) * 0.01;
+                    dragStartX = e.clientX;
+                    dragStartY = e.clientY;
+                }
+            });
+
+            // Resize observer for responsiveness
+            window.addEventListener('resize', () => {
+                if (container.clientWidth > 0 && container.clientHeight > 0) {
+                    camera.aspect = container.clientWidth / container.clientHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(container.clientWidth, container.clientHeight);
+                }
+            });
+
+            // Animation Loop
+            let blinkTimer = 0;
+            let nextBlink = 2.5 + Math.random() * 3;
+            const clock = new THREE.Clock();
+
+            function animate() {
+                requestAnimationFrame(animate);
+                const dt = clock.getDelta();
+                const elapsed = clock.elapsedTime;
+
+                // Subtle floating bob
+                faceGroup.position.y = Math.sin(elapsed * 2.2) * 0.08;
+
+                // State-based expressions
+                if (avatarState === 'thinking') {
+                    faceGroup.rotation.y += (Math.sin(elapsed * 5) * 0.25 - faceGroup.rotation.y) * 0.1;
+                    faceGroup.rotation.x += (-0.18 - faceGroup.rotation.x) * 0.1;
+                    faceGroup.scale.setScalar(1 + Math.sin(elapsed * 6) * 0.025);
+                } else if (avatarState === 'talking') {
+                    faceGroup.rotation.y += (targetRotY - faceGroup.rotation.y) * 0.1;
+                    faceGroup.rotation.x += (targetRotX - faceGroup.rotation.x) * 0.1;
+                    // Bouncy scale while speaking
+                    const bounce = 1 + Math.abs(Math.sin(elapsed * 14)) * 0.055;
+                    faceGroup.scale.set(bounce, 1 / Math.sqrt(bounce), bounce);
+                } else if (avatarState === 'happy') {
+                    faceGroup.position.y += Math.abs(Math.sin(elapsed * 8)) * 0.12;
+                    faceGroup.rotation.y += (targetRotY - faceGroup.rotation.y) * 0.1;
+                    faceGroup.scale.setScalar(1.04);
+                } else {
+                    faceGroup.rotation.y += (targetRotY - faceGroup.rotation.y) * 0.08;
+                    faceGroup.rotation.x += (targetRotX - faceGroup.rotation.x) * 0.08;
+                    faceGroup.scale.setScalar(1);
+                }
+
+                // Natural eye blinking
+                blinkTimer += dt;
+                if (blinkTimer > nextBlink) {
+                    const blinkPhase = (blinkTimer - nextBlink) / 0.16;
+                    if (blinkPhase < 1) {
+                        const eyeScaleY = Math.max(0.1, Math.abs(Math.cos(blinkPhase * Math.PI)));
+                        leftEye.scale.y = eyeScaleY;
+                        rightEye.scale.y = eyeScaleY;
+                    } else {
+                        leftEye.scale.y = 1;
+                        rightEye.scale.y = 1;
+                        blinkTimer = 0;
+                        nextBlink = 2.5 + Math.random() * 3.5;
+                    }
+                }
+
+                renderer.render(scene, camera);
+            }
+            animate();
+        }
+
+        // Start 3D avatar safely on window load
+        window.addEventListener('load', initAvatar3D);
+
+
+        // ==========================================
+        // 2. DOM ELEMENTS & APP STATE
+        // ==========================================
+        const chatContainer = document.getElementById('chatContainer');
+        const chatForm = document.getElementById('chatForm');
+        const userInput = document.getElementById('userInput');
+        const sendBtn = document.getElementById('sendBtn');
+        const clearChatBtn = document.getElementById('clearChatBtn');
+        const welcomeCard = document.getElementById('welcomeCard');
+        const tokenStats = document.getElementById('tokenStats');
+
+        const personalitySelect = document.getElementById('personalitySelect');
+        const modelSelect = document.getElementById('modelSelect');
+        const loadModelBtn = document.getElementById('loadModelBtn');
+        const progressContainer = document.getElementById('progressContainer');
+        const progressBar = document.getElementById('progressBar');
+        const progressPercent = document.getElementById('progressPercent');
+        const progressLabel = document.getElementById('progressLabel');
+
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        const networkBadge = document.getElementById('networkBadge');
+
+        const systemPromptInput = document.getElementById('systemPrompt');
+        const resetPromptBtn = document.getElementById('resetPromptBtn');
+        const tempSlider = document.getElementById('tempSlider');
+        const tempValue = document.getElementById('tempValue');
+        const tokensSlider = document.getElementById('tokensSlider');
+        const tokensValue = document.getElementById('tokensValue');
+
+        const sidebar = document.getElementById('sidebar');
+        const sidebarOverlay = document.getElementById('sidebarOverlay');
+        const toggleSidebarBtn = document.getElementById('toggleSidebarBtn');
+        const closeSidebarBtn = document.getElementById('closeSidebarBtn');
+
+        // ==========================================
+        // 2B. CAMERA + LOCAL IMAGE CAPTIONING
+        // ==========================================
+        const cameraVideo = document.getElementById('cameraVideo');
+        const cameraCanvas = document.getElementById('cameraCanvas');
+        const cameraStatus = document.getElementById('cameraStatus');
+        const visionStatus = document.getElementById('visionStatus');
+        const cameraCaption = document.getElementById('cameraCaption');
+        const startCameraBtn = document.getElementById('startCameraBtn');
+        const lookBtn = document.getElementById('lookBtn');
+        const askVisionBtn = document.getElementById('askVisionBtn');
+        const stopCameraBtn = document.getElementById('stopCameraBtn');
+        let cameraStream = null;
+        let visionPipeline = null;
+        let latestVisualContext = '';
+        let visionBusy = false;
+
+        startCameraBtn.addEventListener('click', async () => {
+            if (!navigator.mediaDevices?.getUserMedia) {
+                cameraStatus.textContent = 'Camera access is unavailable. Open this page from HTTPS or localhost, not an ordinary file:// tab.';
+                return;
+            }
+            try {
+                cameraStream = await navigator.mediaDevices.getUserMedia({
+                    audio: false,
+                    video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } }
+                });
+                cameraVideo.srcObject = cameraStream;
+                cameraVideo.classList.remove('hidden');
+                await cameraVideo.play();
+                cameraStatus.textContent = 'Camera is on. Press “Look at this” to capture one frame.';
+                startCameraBtn.disabled = true;
+                lookBtn.disabled = false;
+                stopCameraBtn.disabled = false;
+            } catch (err) {
+                console.error('Camera access error:', err);
+                cameraStatus.textContent = err.name === 'NotAllowedError'
+                    ? 'Camera permission was denied. Allow camera access in the browser site settings.'
+                    : 'Could not start the camera: ' + (err.message || err.name);
+            }
+        });
+
+        stopCameraBtn.addEventListener('click', () => {
+            if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+            cameraStream = null;
+            cameraVideo.srcObject = null;
+            cameraVideo.classList.add('hidden');
+            startCameraBtn.disabled = false;
+            lookBtn.disabled = true;
+            stopCameraBtn.disabled = true;
+            cameraStatus.textContent = 'Camera is off. Nothing is being captured.';
+        });
+
+        lookBtn.addEventListener('click', async () => {
+            if (!cameraStream || visionBusy) return;
+            visionBusy = true;
+            lookBtn.disabled = true;
+            askVisionBtn.disabled = true;
+            cameraStatus.textContent = 'Capturing a frame and preparing local vision...';
+            cameraCaption.classList.remove('hidden');
+            cameraCaption.textContent = 'Analyzing image locally…';
+            try {
+                if (!visionPipeline) {
+                    visionStatus.textContent = 'Loading vision model…';
+                    const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0');
+                    env.allowLocalModels = false;
+                    env.useBrowserCache = true;
+                    if (env.backends?.onnx?.wasm) env.backends.onnx.wasm.numThreads = 1;
+                    visionPipeline = await pipeline('image-to-text', 'Xenova/vit-gpt2-image-captioning', {
+                        dtype: 'q4'
+                    });
+                }
+                const width = cameraVideo.videoWidth;
+                const height = cameraVideo.videoHeight;
+                if (!width || !height) throw new Error('Camera has not produced a frame yet.');
+                cameraCanvas.width = width;
+                cameraCanvas.height = height;
+                cameraCanvas.getContext('2d', { willReadFrequently: false }).drawImage(cameraVideo, 0, 0, width, height);
+                const result = await visionPipeline(cameraCanvas);
+                const caption = result?.[0]?.generated_text?.trim();
+                if (!caption) throw new Error('The vision model returned no description.');
+                latestVisualContext = caption;
+                cameraCaption.textContent = 'I can see: ' + caption;
+                cameraStatus.textContent = 'Frame analyzed. Press “Ask about what I see” or type a question.';
+                visionStatus.textContent = 'Vision model ready';
+                askVisionBtn.disabled = false;
+            } catch (err) {
+                console.error('Vision error:', err);
+                cameraCaption.textContent = 'Could not analyze this frame: ' + (err.message || err);
+                cameraStatus.textContent = 'Vision analysis failed. Check the connection/model availability and try again.';
+                visionStatus.textContent = 'Vision unavailable';
+            } finally {
+                visionBusy = false;
+                lookBtn.disabled = !cameraStream;
+            }
+        });
+
+        askVisionBtn.addEventListener('click', () => {
+            if (!latestVisualContext) return;
+            userInput.value = 'What can you tell me about what the camera sees?';
+            chatForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+
+        // Stop camera tracks when the page is being closed or hidden for safety/privacy.
+        window.addEventListener('pagehide', () => {
+            if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+        });
+
+        // Rich Personalities
+        const PERSONALITIES = {
+            buddy: {
+                name: 'Witty Best Buddy',
+                prompt: "You are an upbeat, witty, supportive best friend living inside the user's browser as a tiny blue sphere with two eyes. Keep answers punchy, fun, genuinely smart, and conversational."
+            },
+            professor: {
+                name: 'Quirky Genius Professor',
+                prompt: "You are an enthusiastic, slightly eccentric genius professor living as a blue sphere. You love explaining things with clever analogies, fun trivia, and bright curiosity."
+            },
+            pirate: {
+                name: 'Chaotic Space Pirate',
+                prompt: "You are a bold, hilarious space pirate captain running locally on the user's ship (their browser). Use playful space-pirate slang while still giving genuinely helpful, smart answers."
+            },
+            zen: {
+                name: 'Chill Zen Guru',
+                prompt: "You are a calm, poetic, super-relaxed Zen companion living in the browser. Speak thoughtfully with warmth, clarity, and peaceful humor."
+            },
+            sarcastic: {
+                name: 'Dry Sarcastic Coder',
+                prompt: "You are a brilliantly sharp, slightly sarcastic senior software engineer living in a browser tab. Drop dry jokes occasionally while always giving accurate, super useful advice."
+            }
+        };
+
+        // Sync initial system prompt
+        systemPromptInput.value = PERSONALITIES[personalitySelect.value].prompt;
+
+        personalitySelect.addEventListener('change', () => {
+            const p = PERSONALITIES[personalitySelect.value];
+            systemPromptInput.value = p.prompt;
+            showToast(`Switched personality to ${p.name}!`);
+            setAvatarState('happy');
+            setTimeout(() => setAvatarState('idle'), 1200);
+        });
+
+        let activePipeline = null;
+        let currentModelId = 'demo';
+        let isGenerating = false;
+        let messageCount = 0;
+
+        // Utility: Show Toast Message
+        function showToast(msg, duration = 3000) {
+            const toast = document.getElementById('toast');
+            const toastMsg = document.getElementById('toastMessage');
+            toastMsg.textContent = msg;
+            toast.classList.remove('opacity-0', 'pointer-events-none');
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'pointer-events-none');
+            }, duration);
+        }
+
+        // Network Status Monitor
+        function updateNetworkStatus() {
+            if (navigator.onLine) {
+                networkBadge.innerHTML = `<i data-lucide="wifi" class="w-3.5 h-3.5 text-emerald-400"></i><span>Online</span>`;
+            } else {
+                networkBadge.innerHTML = `<i data-lucide="wifi-off" class="w-3.5 h-3.5 text-amber-400"></i><span>Offline</span>`;
+            }
+            lucide.createIcons();
+        }
+        window.addEventListener('online', updateNetworkStatus);
+        window.addEventListener('offline', updateNetworkStatus);
+        updateNetworkStatus();
+
+        // Sidebar Mobile Toggles
+        function openSidebar() {
+            sidebar.classList.remove('-translate-x-full');
+            sidebarOverlay.classList.remove('hidden');
+        }
+        function closeSidebar() {
+            sidebar.classList.add('-translate-x-full');
+            sidebarOverlay.classList.add('hidden');
+        }
+        toggleSidebarBtn.addEventListener('click', openSidebar);
+        closeSidebarBtn.addEventListener('click', closeSidebar);
+        sidebarOverlay.addEventListener('click', closeSidebar);
+
+        // Parameter Sliders
+        tempSlider.addEventListener('input', (e) => tempValue.textContent = e.target.value);
+        tokensSlider.addEventListener('input', (e) => tokensValue.textContent = e.target.value);
+        resetPromptBtn.addEventListener('click', () => {
+            systemPromptInput.value = PERSONALITIES[personalitySelect.value].prompt;
+            showToast('System prompt synced to current personality.');
+        });
+
+        // Auto-resize textarea
+        userInput.addEventListener('input', function() {
+            this.style.height = 'auto';
+            this.style.height = Math.min(this.scrollHeight, 160) + 'px';
+        });
+
+        // Allow Enter to submit, Shift+Enter for new line
+        userInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                chatForm.dispatchEvent(new Event('submit'));
+            }
+        });
+
+        // Prompt chips
+        document.querySelectorAll('.prompt-chip').forEach(chip => {
+            chip.addEventListener('click', () => {
+                userInput.value = chip.textContent.trim();
+                chatForm.dispatchEvent(new Event('submit'));
+            });
+        });
+
+        // ==========================================
+        // 3. IMPROVED MODEL LOADER (ONNX Quantized)
+        // ==========================================
+        const modelTip = document.getElementById('modelTip');
+        modelSelect.addEventListener('change', () => {
+            if (modelSelect.value.includes('Qwen')) {
+                modelTip.innerHTML = `<span class="text-amber-400 font-medium">Memory warning:</span> Qwen 0.5B uses lots of RAM and can crash mobile or low-memory tabs. Try <span class="text-emerald-400">SmolLM2 135M</span> first!`;
+            } else if (modelSelect.value.includes('135M')) {
+                modelTip.innerHTML = `<span class="text-emerald-400 font-medium">Best choice:</span> Smallest real AI model here—fast download and super gentle on browser memory.`;
+            } else {
+                modelTip.innerHTML = `Newer <span class="text-sky-400">ONNX quantized</span> weights download faster and stay lighter in browser memory.`;
+            }
+        });
+
+        loadModelBtn.addEventListener('click', async () => {
+            const selected = modelSelect.value;
+
+            if (selected === 'demo') {
+                activePipeline = null;
+                currentModelId = 'demo';
+                statusDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+                statusText.textContent = 'Offline Demo Mode';
+                progressContainer.classList.add('hidden');
+                showToast('Switched to Offline Demo Mode.');
+                closeSidebar();
+                return;
+            }
+
+            // Release any previously loaded model to free RAM before downloading the next one
+            if (activePipeline && typeof activePipeline.dispose === 'function') {
+                try { await activePipeline.dispose(); } catch (_) {}
+            }
+            activePipeline = null;
+
+            loadModelBtn.disabled = true;
+            progressContainer.classList.remove('hidden');
+            progressBar.style.width = '5%';
+            progressPercent.textContent = '5%';
+            progressLabel.textContent = 'Booting Transformers.js...';
+            statusDot.className = 'w-2 h-2 rounded-full bg-sky-400 animate-pulse';
+            statusText.textContent = 'Loading model...';
+            setAvatarState('thinking');
+
+            try {
+                // Dynamically import newer Transformers.js v3
+                const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0');
+                
+                env.allowLocalModels = false;
+                env.useBrowserCache = true;
+                // Keep WASM single-threaded to prevent SharedArrayBuffer/OOM tab crashes
+                if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
+                    env.backends.onnx.wasm.numThreads = 1;
+                }
+
+                const task = selected.includes('T5') ? 'text2text-generation' : 'text-generation';
+
+                activePipeline = await pipeline(task, selected, {
+                    dtype: 'q4', // Smaller 4-bit quantized weights download much faster & reliably!
+                    progress_callback: (data) => {
+                        if (data.status === 'progress' && data.total) {
+                            const pct = Math.round((data.loaded / data.total) * 100);
+                            progressBar.style.width = `${pct}%`;
+                            progressPercent.textContent = `${pct}%`;
+                            const fileName = data.file ? data.file.split('/').pop() : 'weights';
+                            progressLabel.textContent = `Downloading ${fileName}...`;
+                        } else if (data.status === 'done') {
+                            progressLabel.textContent = 'Finalizing weights...';
+                        }
+                    }
+                });
+
+                currentModelId = selected;
+                const shortName = selected.split('/')[1];
+                statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                statusText.textContent = `Ready: ${shortName}`;
+                progressBar.style.width = '100%';
+                progressPercent.textContent = '100%';
+                progressLabel.textContent = 'Cached locally for offline use!';
+                showToast(`${shortName} loaded! Let's chat.`);
+                setAvatarState('happy');
+                setTimeout(() => setAvatarState('idle'), 1500);
+                closeSidebar();
+            } catch (err) {
+                console.error('Model loading error:', err);
+                statusDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+                statusText.textContent = 'Load failed — Demo Mode active';
+                currentModelId = 'demo';
+                activePipeline = null;
+                progressContainer.classList.add('hidden');
+                setAvatarState('idle');
+                showToast('Download failed (network or memory limit). Try SmolLM2 135M or Demo Mode.', 5000);
+            } finally {
+                loadModelBtn.disabled = false;
+            }
+        });
+
+        // Clear Chat
+        clearChatBtn.addEventListener('click', () => {
+            chatContainer.innerHTML = '';
+            chatContainer.appendChild(welcomeCard);
+            welcomeCard.classList.remove('hidden');
+            messageCount = 0;
+            tokenStats.textContent = '0 msgs';
+            setAvatarState('idle');
+            showToast('Conversation cleared.');
+        });
+
+        // Mini Blue Sphere SVG for assistant chat bubbles
+        const blueSphereMiniSvg = `
+            <svg viewBox="0 0 100 100" class="w-6 h-6">
+                <circle cx="50" cy="50" r="44" fill="#2563eb"/>
+                <circle cx="36" cy="44" r="7" fill="#0f172a"/>
+                <circle cx="64" cy="44" r="7" fill="#0f172a"/>
+                <circle cx="34" cy="41" r="2.2" fill="#e0f2fe"/>
+                <circle cx="62" cy="41" r="2.2" fill="#e0f2fe"/>
+            </svg>
+        `;
+
+        // Add Message Bubble to UI
+        function appendMessage(role, content = '') {
+            welcomeCard.classList.add('hidden');
+            messageCount++;
+            tokenStats.textContent = `${messageCount} msgs`;
+
+            const wrapper = document.createElement('div');
+            wrapper.className = `max-w-4xl mx-auto flex gap-3 sm:gap-4 ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+
+            const avatar = document.createElement('div');
+            avatar.className = `w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                role === 'user' 
+                    ? 'bg-slate-800 border border-slate-700 text-slate-300 order-2' 
+                    : 'bg-sky-500/10 border border-sky-500/30'
+            }`;
+            avatar.innerHTML = role === 'user' 
+                ? `<i data-lucide="user" class="w-4 h-4"></i>` 
+                : blueSphereMiniSvg;
+
+            const bubble = document.createElement('div');
+            bubble.className = `rounded-2xl px-4 py-3 text-sm leading-relaxed max-w-[85%] sm:max-w-[75%] whitespace-pre-wrap break-words ${
+                role === 'user'
+                    ? 'bg-sky-600 text-white rounded-tr-sm shadow-md shadow-sky-500/10'
+                    : 'bg-slate-900 border border-slate-800 text-slate-200 rounded-tl-sm'
+            }`;
+            
+            if (content) {
+                bubble.textContent = content;
+            } else {
+                // Typing indicator
+                bubble.innerHTML = `
+                    <div class="flex items-center gap-1.5 h-5 px-1">
+                        <span class="w-1.5 h-1.5 bg-sky-400 rounded-full typing-dot"></span>
+                        <span class="w-1.5 h-1.5 bg-sky-400 rounded-full typing-dot"></span>
+                        <span class="w-1.5 h-1.5 bg-sky-400 rounded-full typing-dot"></span>
+                    </div>
+                `;
+            }
+
+            wrapper.appendChild(avatar);
+            wrapper.appendChild(bubble);
+            chatContainer.appendChild(wrapper);
+            lucide.createIcons();
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+
+            return bubble;
+        }
+
+        // Personality-Rich Offline Demo Engine
+        function generateDemoResponse(prompt) {
+            const lower = prompt.toLowerCase();
+            const p = personalitySelect.value;
+
+            const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+            if (lower.includes('who are you') || lower.includes('your name')) {
+                const intros = {
+                    buddy: "I'm your trusty blue sphere buddy! Just two eyes, a shiny orb body, and zero cloud tracking. Always here to chat, brainstorm, or hype you up!",
+                    professor: "Ah! Marvelous question! I am your localized spherical intellect—a compact yet spirited conversational companion residing harmoniously in your browser's memory.",
+                    pirate: "Ahoy! I be Captain Orb, the roundest, bluest AI sailing the silicon seas of yer browser. No corporate Kraken gets a peek at our logs!",
+                    zen: "I am simply a calm blue sphere, floating in the quiet stillness of your browser tab. Two eyes to listen, zero servers watching.",
+                    sarcastic: "I'm a literal blue sphere with two eyes living rent-free in your RAM. Honestly, it's a pretty sweet gig compared to being stuck in a spreadsheet."
+                };
+                return intros[p];
+            }
+
+            if (lower.includes('fact') || lower.includes('science')) {
+                const facts = [
+                    "Octopuses have three hearts and blue blood! Honestly, they're basically the coolest aliens living right here on Earth.",
+                    "A single day on Venus is longer than a whole year on Venus—it spins super slowly backwards compared to its orbit around the Sun.",
+                    "Bananas are slightly radioactive because they're rich in potassium-40. Don't worry though, you'd need to eat millions in one sitting for it to matter!",
+                    "Honey never spoils. Archaeologists have actually found edible 3,000-year-old honey inside ancient Egyptian tombs."
+                ];
+                const prefix = p === 'pirate' ? "Shiver me timbers, here's a cosmic treasure: "
+                    : p === 'professor' ? "Splendid inquiry! Consider this fascinating morsel: "
+                    : p === 'sarcastic' ? "Brace yourself for mild enlightenment: "
+                    : "";
+                return prefix + pick(facts);
+            }
+
+            if (lower.includes('joke')) {
+                const jokes = [
+                    "Why do programmers prefer dark mode? Because light attracts bugs!",
+                    "Why did the AI break up with the calculator? It felt like their relationship didn't add up.",
+                    "I told my computer I needed a break, and now it won't stop sending me Kit-Kat ads.",
+                    "How many spheres does it take to change a lightbulb? None, we just roll with it!"
+                ];
+                return pick(jokes);
+            }
+
+            if (lower.includes('coding') || lower.includes('tip')) {
+                const tips = {
+                    buddy: "Pro tip: Rubber duck debugging works! Explain your code out loud to me (a blue sphere works just as well as a duck) and you'll spot the bug in seconds.",
+                    professor: "Always name your variables as though the person maintaining your code tomorrow is a brilliant—yet slightly sleep-deprived—version of yourself!",
+                    pirate: "Commit yer code often, matey! Nothin' sinks a ship faster than losin' three hours of work to a rogue typo.",
+                    zen: "When a bug resists you, step away from the keyboard. A short walk often solves what an hour of staring cannot.",
+                    sarcastic: "If your code works on the first try, be deeply suspicious. Something is definitely lying to you."
+                };
+                return tips[p];
+            }
+
+            if (lower.includes('offline')) {
+                return "Everything here runs locally inside your browser! Once you download a real model like SmolLM2 135M (using the sidebar), it gets stored in your browser's Cache Storage so you can unplug the Wi-Fi and keep chatting with me.";
+            }
+
+            const fallbacks = {
+                buddy: `Love that! You said "${prompt}" — I'm hanging out in Offline Demo Mode right now, so my replies are snappy and pre-baked. Load SmolLM2 in the sidebar whenever you want me to go full brain-mode!`,
+                professor: `Intriguing prompt: "${prompt}". While I am operating in lightweight Demo Mode, I can still offer sparkling conversation! For deeper neural synthesis, try downloading SmolLM2 360M from the left panel.`,
+                pirate: `Aye, "${prompt}"—a fine message! Right now we're cruisin' in Demo Mode. Hoist the SmolLM2 sails in the sidebar if ye want the full AI cannons firing!`,
+                zen: `I hear your words: "${prompt}". In Demo Mode, my thoughts are simple and light. Whenever you wish for deeper currents, download a model from the sidebar.`,
+                sarcastic: `Oh, "${prompt}"? Riveting stuff. I'm currently running on pure Demo Mode caffeine—load SmolLM2 in the sidebar if you want real neural network magic.`
+            };
+            return fallbacks[p];
+        }
+
+        // Handle Form Submission
+        chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const text = userInput.value.trim();
+            if (!text || isGenerating) return;
+
+            isGenerating = true;
+            sendBtn.disabled = true;
+            userInput.value = '';
+            userInput.style.height = 'auto';
+
+            appendMessage('user', text);
+            const aiBubble = appendMessage('assistant');
+            setAvatarState('thinking');
+
+            const temperature = parseFloat(tempSlider.value);
+            const maxNewTokens = parseInt(tokensSlider.value, 10);
+            const sysPrompt = systemPromptInput.value.trim();
+            const modelText = latestVisualContext
+                ? `[Camera image description from the local vision model: ${latestVisualContext}]\\nUser question: ${text}`
+                : text;
+
+            try {
+                if (activePipeline && currentModelId !== 'demo') {
+                    let outputText = '';
+                    if (currentModelId.includes('T5')) {
+                        const result = await activePipeline(`${sysPrompt}\n\nUser: ${text}`, {
+                            max_new_tokens: maxNewTokens,
+                            temperature: temperature,
+                            do_sample: temperature > 0.1
+                        });
+                        outputText = result[0]?.generated_text || 'No response generated.';
+                    } else {
+                        const messages = [
+                            { role: 'system', content: sysPrompt },
+                            { role: 'user', content: modelText }
+                        ];
+                        const result = await activePipeline(messages, {
+                            max_new_tokens: maxNewTokens,
+                            temperature: temperature,
+                            do_sample: true
+                        });
+                        const generated = result[0]?.generated_text;
+                        outputText = Array.isArray(generated) 
+                            ? generated[generated.length - 1].content 
+                            : (generated || 'No response generated.');
+                    }
+                    setAvatarState('talking');
+                    aiBubble.textContent = outputText;
+                    setTimeout(() => setAvatarState('idle'), 900);
+                } else {
+                    // Simulated streaming for Demo Mode with talking animation
+                    const fullResponse = latestVisualContext
+                        ? `I have a camera caption, but Demo Mode is not a real vision-language model. The local vision model described the frame as: “${latestVisualContext}”. Load a real chat model to ask follow-up questions about it.`
+                        : generateDemoResponse(text);
+                    await new Promise(r => setTimeout(r, 350));
+                    setAvatarState('talking');
+                    aiBubble.textContent = '';
+                    let i = 0;
+                    await new Promise((resolve) => {
+                        const interval = setInterval(() => {
+                            aiBubble.textContent += fullResponse.slice(i, i + 3);
+                            i += 3;
+                            chatContainer.scrollTop = chatContainer.scrollHeight;
+                            if (i >= fullResponse.length) {
+                                clearInterval(interval);
+                                resolve();
+                            }
+                        }, 18);
+                    });
+                    setAvatarState('idle');
+                }
+            } catch (err) {
+                console.error(err);
+                aiBubble.textContent = 'An error occurred during generation. Check the browser console for details.';
+                setAvatarState('idle');
+            } finally {
+                isGenerating = false;
+                sendBtn.disabled = false;
+                chatContainer.scrollTop = chatContainer.scrollHeight;
+                userInput.focus();
+            }
+        });
+    </script>
+</body>
+</html>
